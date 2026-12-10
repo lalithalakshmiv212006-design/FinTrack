@@ -101,6 +101,7 @@
   th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
   th { color: var(--muted); font-weight: 500; font-size: .85rem; }
   .empty { color: var(--muted); padding: 8px 0; }
+  .error { margin: 0; color: var(--expense); font-family: system-ui, sans-serif; font-size: .9rem; }
   .cat-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); font-family: system-ui, sans-serif; }
   @media (max-width: 640px) {
     main { grid-template-columns: 1fr; }
@@ -156,6 +157,7 @@
       <label>Date
         <input id="date" type="date" required>
       </label>
+      <p id="formError" class="error" role="alert" hidden></p>
       <button type="submit">Add transaction</button>
     </form>
   </section>
@@ -225,9 +227,9 @@
 
     $("totalIncome").textContent = money(income);
     $("totalExpense").textContent = money(expense);
-    const bal = income - expense;
+    const bal = Math.max(0, income - expense); // never show a negative balance
     $("balance").textContent = money(bal);
-    $("balance").className = "figure " + (bal >= 0 ? "income" : "expense");
+    $("balance").className = "figure income";
 
     // Budget
     const bar = $("budgetBar");
@@ -276,14 +278,29 @@
   // ---------- Events ----------
   $("txForm").addEventListener("submit", e => {
     e.preventDefault();
-    state.transactions.push({
+    const tx = {
       id: Date.now(),
       type: $("type").value,
       desc: $("desc").value.trim(),
       amount: parseFloat($("amount").value),
       category: $("category").value,
       date: $("date").value
-    });
+    };
+
+    // Block expenses that would push that month's balance below zero
+    if (tx.type === "expense") {
+      const sameMonth = state.transactions.filter(t => monthKey(t.date) === monthKey(tx.date));
+      const bal = sameMonth.reduce((s, t) => s + (t.type === "income" ? t.amount : -t.amount), 0);
+      if (tx.amount > bal) {
+        $("formError").textContent =
+          "Not enough balance. Available for this month: " + money(Math.max(0, bal)) + ".";
+        $("formError").hidden = false;
+        return;
+      }
+    }
+    $("formError").hidden = true;
+
+    state.transactions.push(tx);
     save();
     e.target.reset();
     $("date").value = new Date().toISOString().slice(0, 10);
